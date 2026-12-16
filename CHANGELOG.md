@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `pkg/decoder` refuses a slice header whose `num_entry_point_offsets` or
+  `slice_segment_header_extension_length` is out of range, instead of spending seconds of CPU and
+  gigabytes of memory on it first.
+
 ## [0.6.2] - 2026-11-06
 
 ### Changed

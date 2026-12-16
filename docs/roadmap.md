@@ -995,6 +995,40 @@ panics; on v0.62.0 both errors name the field. The same release leaves a start
 code that ends a stream, and the zero bytes after a NAL unit, out of the NAL
 units it splits. `hi265gen` writes the same bytes with either version.
 
+### 0.28 Entry point and header extension counts (S) — **fixed**
+
+Fuzzing in a downstream project found slice headers that cost `pkg/decoder`
+seconds of CPU, and gigabytes of memory, before it refused them (#24). The
+decoder parses the end of every slice segment header itself, in
+`finishSliceHeader`, and looped on two ue(v) counts as they came:
+`num_entry_point_offsets`, for which it also allocated a slice of that capacity,
+and `slice_segment_header_extension_length`. A ue(v) can declare up to
+2^32 − 2, and the bit reader returns zeros without error once it is past the end
+of the NAL unit, so the loops ran to completion. At 2^28 the entry points took
+0.57 s and 2 GiB, and the extension 0.30 s. The largest value would take about
+16 times as long, and 34 GiB for the entry points (not run).
+
+Both counts are now checked before anything is read or allocated for them:
+- `num_entry_point_offsets` must be within the picture's limit (spec 7.4.7.1):
+  PicHeightInCtbsY − 1 with WPP, tile columns × tile rows − 1 with tiles, and
+  tile columns × PicHeightInCtbsY − 1 with both. The offsets must also fit in
+  what is left of the NAL unit at `offset_len_minus1` + 1 bits each, since an
+  SPS can declare a picture large enough to make the first limit useless.
+- `slice_segment_header_extension_length` must be at most 256 (7.4.7.1).
+- A read error inside either loop is reported with the field that hit it,
+  rather than showing up as a missing stop bit.
+
+The largest count is now refused in microseconds, with about 100 bytes
+allocated. `TestFinishSliceHeaderBoundsCounts` and
+`TestFinishSliceHeaderEntryPointsRunPastTheEnd` cover each limit. Every refusal
+case fails on the previous main, which either accepted the header or blamed the
+stop bit.
+
+`hi265inspect` and `hi265retile` read slice headers with mp4ff's parser, which
+at the current floor, v0.62.0, already bounds `num_entry_point_offsets` by the
+picture. mp4ff v0.65.0 adds the bits-left limit. Neither version bounds the
+extension length: mp4ff stores it in a `uint16`, so 65536 or more wraps.
+
 ### 0.10 Real-world content decoding (L) — **fixed**
 
 x265 output was not bit-exact, and got worse with detail and scale: a 720p
