@@ -394,7 +394,7 @@ func parseSegmentAddress(r *bits.EBSPReader, sps *hevc.SPS, pps *hevc.PPS, first
 func parseDependentSegment(r *bits.EBSPReader, nalu []byte, sps *hevc.SPS, pps *hevc.PPS,
 	addrRS int) (*sliceSegment, error) {
 
-	entryPoints, err := finishSliceHeader(r, sps, pps)
+	entryPoints, err := finishSliceHeader(r, nalu, sps, pps)
 	if err != nil {
 		return nil, err
 	}
@@ -516,27 +516,41 @@ func parsePOCAndRefPicSets(r *bits.EBSPReader, sps *hevc.SPS) (
 	return pocLsb, temporalMvpEnabled, numPocTotalCurr, nil
 }
 
-// decodeIRAP decodes an intra random access point slice NALU: an IDR, or a CRA
-// when isCRA is set. Both are decoded as intra pictures; the CRA header
-// additionally carries slice_pic_order_cnt_lsb, the reference picture sets and
-// slice_temporal_mvp_enabled_flag (spec 7.3.6.1).
+// maxSliceSegmentHeaderExtensionLength is the largest
+// slice_segment_header_extension_length spec 7.4.7.1 allows, in bytes.
+const maxSliceSegmentHeaderExtensionLength = 256
+
 // finishSliceHeader parses the tail of a slice segment header: the entry point
 // offsets, any slice segment header extension, and byte_alignment. It returns
 // the byte offsets, relative to the start of the slice data, at which each
-// substream after the first begins.
+// substream after the first begins. nalu is the whole NAL unit r reads from.
 //
 // num_entry_point_offsets is present whenever tiles or wavefront parallel
 // processing is enabled (spec 7.3.6.1). Skipping it left the reader a few bits
 // short of the alignment, which showed up as a failed stop-bit check — and since
 // x265 enables WPP by default, that was most real-world streams.
-func finishSliceHeader(r *bits.EBSPReader, sps *hevc.SPS, pps *hevc.PPS) ([]int, error) {
+//
+// Both counts here are ue(v), which can declare about 2^32 entries, and the
+// reader returns zeros without error past the end of the NAL unit. Each count is
+// therefore checked against what the standard and the bytes left allow before
+// anything is allocated or read for it.
+func finishSliceHeader(r *bits.EBSPReader, nalu []byte, sps *hevc.SPS, pps *hevc.PPS) ([]int, error) {
 	var entryPoints []int
 	if pps.TilesEnabledFlag || pps.EntropyCodingSyncEnabledFlag {
-		numEntryPointOffsets := int(r.ReadExpGolomb())
+		numEntryPointOffsets := r.ReadExpGolomb()
+		if maxOffsets := maxNumEntryPointOffsets(sps, pps); numEntryPointOffsets > maxOffsets {
+			return nil, fmt.Errorf("slice header: num_entry_point_offsets %d exceeds %d, the most this picture allows",
+				numEntryPointOffsets, maxOffsets)
+		}
 		if numEntryPointOffsets > 0 {
 			offsetLen := int(r.ReadExpGolomb()) + 1
 			if offsetLen < 1 || offsetLen > 32 {
 				return nil, fmt.Errorf("slice header: offset_len_minus1+1 = %d out of range", offsetLen)
+			}
+			if left := bitsLeft(r, nalu); numEntryPointOffsets > uint(left/offsetLen) {
+				return nil, fmt.Errorf(
+					"slice header: num_entry_point_offsets %d of %d bits each exceeds the %d bits left",
+					numEntryPointOffsets, offsetLen, left)
 			}
 			// The coded values are the sizes of consecutive substreams, so
 			// accumulate them into absolute positions within the slice data.
@@ -546,13 +560,23 @@ func finishSliceHeader(r *bits.EBSPReader, sps *hevc.SPS, pps *hevc.PPS) ([]int,
 				pos += int(r.Read(offsetLen)) + 1
 				entryPoints = append(entryPoints, pos)
 			}
+			if err := r.AccError(); err != nil {
+				return nil, fmt.Errorf("slice header: entry_point_offset_minus1: %w", err)
+			}
 		}
 	}
 
 	if pps.SliceSegmentHeaderExtensionPresentFlag {
-		extLen := int(r.ReadExpGolomb())
+		extLen := r.ReadExpGolomb()
+		if extLen > maxSliceSegmentHeaderExtensionLength {
+			return nil, fmt.Errorf("slice header: slice_segment_header_extension_length %d exceeds %d",
+				extLen, maxSliceSegmentHeaderExtensionLength)
+		}
 		for range extLen {
 			r.Read(8)
+		}
+		if err := r.AccError(); err != nil {
+			return nil, fmt.Errorf("slice header: slice_segment_header_extension_data_byte: %w", err)
 		}
 	}
 
@@ -565,6 +589,35 @@ func finishSliceHeader(r *bits.EBSPReader, sps *hevc.SPS, pps *hevc.PPS) ([]int,
 		r.Read(8 - bitsInByte)
 	}
 	return entryPoints, nil
+}
+
+// maxNumEntryPointOffsets returns the largest num_entry_point_offsets spec
+// 7.4.7.1 allows in a picture. Every substream but the first starts at an entry
+// point, and a substream is a CTB row with wavefront parallel processing, a tile
+// with tiles, and the part of a CTB row inside one tile column with both.
+func maxNumEntryPointOffsets(sps *hevc.SPS, pps *hevc.PPS) uint {
+	ctbsX, ctbsY := picSizeInCtbs(sps)
+	ctbsX, ctbsY = max(ctbsX, 1), max(ctbsY, 1)
+	// A picture has at most one tile column per CTB column and one tile row per
+	// CTB row (7.4.3.3.1). A PPS that signals more is refused when the tile grid
+	// is built; capping it here keeps the products below from overflowing.
+	cols := min(pps.NumTileColumnsMinus1, uint(ctbsX-1)) + 1
+	rows := min(pps.NumTileRowsMinus1, uint(ctbsY-1)) + 1
+	switch {
+	case pps.TilesEnabledFlag && pps.EntropyCodingSyncEnabledFlag:
+		return cols*uint(ctbsY) - 1
+	case pps.TilesEnabledFlag:
+		return cols*rows - 1
+	default:
+		return uint(ctbsY) - 1
+	}
+}
+
+// bitsLeft returns how many bits of nalu the reader has not consumed. The count
+// includes emulation prevention bytes, so it is an upper bound on the payload
+// bits left: enough to refuse a count that cannot fit, which is all it is for.
+func bitsLeft(r *bits.EBSPReader, nalu []byte) int {
+	return max(8*len(nalu)-r.NrBitsRead(), 0)
 }
 
 // parseSliceQP reads slice_qp_delta and, when the PPS puts them in the slice
@@ -697,7 +750,7 @@ func (d *Decoder) parseIRAPSegment(nalu []byte, isCRA bool) (*sliceSegment, erro
 	}
 
 	// Entry point offsets, slice header extension and byte alignment.
-	entryPoints, epErr := finishSliceHeader(r, sps, pps)
+	entryPoints, epErr := finishSliceHeader(r, nalu, sps, pps)
 	if epErr != nil {
 		return nil, epErr
 	}
@@ -902,7 +955,7 @@ func (d *Decoder) parseTrailSegment(nalu []byte) (*sliceSegment, error) {
 	}
 
 	// Entry point offsets, slice header extension and byte alignment.
-	entryPoints, epErr := finishSliceHeader(r, sps, pps)
+	entryPoints, epErr := finishSliceHeader(r, nalu, sps, pps)
 	if epErr != nil {
 		return nil, epErr
 	}
