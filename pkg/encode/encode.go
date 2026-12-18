@@ -87,15 +87,22 @@ func (p EncodeParams) qp() int {
 	return p.QP
 }
 
-// GenerateVPSSPSPPS returns Annex-B bytes containing VPS + SPS + PPS NALUs.
-func GenerateVPSSPSPPS(p EncodeParams) ([]byte, error) {
+// validateParamSets refuses what no valid parameter set can carry: a frame size
+// that is not a whole number of minimum coding blocks, a QP outside 0..51, a tile
+// grid the picture cannot hold, or tiles combined with WPP.
+func (p EncodeParams) validateParamSets() error {
 	if err := validateFrameDimensions(p.Width, p.Height); err != nil {
-		return nil, err
+		return err
 	}
 	if err := p.validateQP(); err != nil {
-		return nil, err
+		return err
 	}
-	if err := p.validateParallelism(); err != nil {
+	return p.validateParallelism()
+}
+
+// GenerateVPSSPSPPS returns Annex-B bytes containing VPS + SPS + PPS NALUs.
+func GenerateVPSSPSPPS(p EncodeParams) ([]byte, error) {
+	if err := p.validateParamSets(); err != nil {
 		return nil, err
 	}
 	var buf bytes.Buffer
@@ -474,12 +481,15 @@ func (e *FrameEncoder) Encode() ([]byte, error) {
 	return append(vpsSPSPPS, idr...), nil
 }
 
-// EncodeVPSSPSPPS writes the VPS, SPS, and PPS NALUs to buf.
-func (e *FrameEncoder) EncodeVPSSPSPPS(buf *bytes.Buffer) {
-	WriteNALU(buf, naluVPS, generateVPS())
-	WriteNALU(buf, naluSPS, generateSPS(e.frameWidth(), e.frameHeight(), e.ColorSpace, e.Range, e.Use8x8CU))
-	p := e.encodeParams()
-	WriteNALU(buf, naluPPS, generatePPS(e.qp(), p.tileCols(), p.tileRows(), p.WPP, -1))
+// EncodeVPSSPSPPS writes the VPS, SPS, and PPS NALUs to buf. It refuses what
+// GenerateVPSSPSPPS refuses, and then writes nothing.
+func (e *FrameEncoder) EncodeVPSSPSPPS(buf *bytes.Buffer) error {
+	b, err := GenerateVPSSPSPPS(e.encodeParams())
+	if err != nil {
+		return err
+	}
+	buf.Write(b)
+	return nil
 }
 
 // EncodeIDRSlice produces an Annex-B IDR slice (no VPS/SPS/PPS).
@@ -514,15 +524,25 @@ func (e *FrameEncoder) VPSNALUs() [][]byte {
 }
 
 // SPSNALUs returns the raw SPS NALU (with 2-byte header, no start code) for MP4.
-func (e *FrameEncoder) SPSNALUs() [][]byte {
+// It refuses a frame size GenerateVPSSPSPPS refuses.
+func (e *FrameEncoder) SPSNALUs() ([][]byte, error) {
+	p := e.encodeParams()
+	if err := validateFrameDimensions(p.Width, p.Height); err != nil {
+		return nil, err
+	}
 	return [][]byte{buildNALU(naluSPS,
-		generateSPS(e.frameWidth(), e.frameHeight(), e.ColorSpace, e.Range, e.Use8x8CU))}
+		generateSPS(p.Width, p.Height, p.ColorSpace, p.Range, p.Use8x8CU))}, nil
 }
 
 // PPSNALUs returns the raw PPS NALU (with 2-byte header, no start code) for MP4.
-func (e *FrameEncoder) PPSNALUs() [][]byte {
+// It refuses what GenerateVPSSPSPPS refuses: the tile grid it carries depends on
+// the frame size as well as on the QP, tiles and WPP.
+func (e *FrameEncoder) PPSNALUs() ([][]byte, error) {
 	p := e.encodeParams()
-	return [][]byte{buildNALU(naluPPS, generatePPS(e.qp(), p.tileCols(), p.tileRows(), p.WPP, -1))}
+	if err := p.validateParamSets(); err != nil {
+		return nil, err
+	}
+	return [][]byte{buildNALU(naluPPS, generatePPS(p.qp(), p.tileCols(), p.tileRows(), p.WPP, -1))}, nil
 }
 
 func (e *FrameEncoder) encodeParams() EncodeParams {

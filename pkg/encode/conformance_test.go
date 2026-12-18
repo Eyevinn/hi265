@@ -386,7 +386,9 @@ func generateStream(t *testing.T, c conformanceCase) generatedStream {
 	// Width and Height are explicit, so the parameter sets do not depend on
 	// the grid and can be written before the first frame is built.
 	var buf bytes.Buffer
-	enc.EncodeVPSSPSPPS(&buf)
+	if err := enc.EncodeVPSSPSPPS(&buf); err != nil {
+		t.Fatalf("EncodeVPSSPSPPS: %v", err)
+	}
 
 	var intended []byte
 	var lastIntended []byte
