@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `pkg/decoder` refuses a slice header whose `num_entry_point_offsets` or
   `slice_segment_header_extension_length` is out of range, instead of spending seconds of CPU and
   gigabytes of memory on it first.
+- `pkg/decoder` and the `encode` writers that take an external PPS refuse more tile columns or rows
+  than the picture has CTBs before allocating anything for them, and `EncodeParams` refuses such a
+  tile grid too.
 
 ## [0.6.2] - 2026-11-06
 

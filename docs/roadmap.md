@@ -1027,7 +1027,43 @@ stop bit.
 `hi265inspect` and `hi265retile` read slice headers with mp4ff's parser, which
 at the current floor, v0.62.0, already bounds `num_entry_point_offsets` by the
 picture. mp4ff v0.65.0 adds the bits-left limit. Neither version bounds the
-extension length: mp4ff stores it in a `uint16`, so 65536 or more wraps.
+extension length: mp4ff stores it in a `uint16`, so 65536 or more wraps
+(Eyevinn/mp4ff#758).
+
+### 0.29 Tile counts beyond the picture (S) — **fixed**
+
+The same kind of count as in 0.28, this time in the PPS. `num_tile_columns_minus1`
+and `num_tile_rows_minus1` are ue(v), and neither mp4ff nor hi265 bounded them.
+With `uniform_spacing_flag` set, `tiles.FromPPS` built the tile sizes with
+`UniformSizes`, a slice as long as the count, before `tiles.New` refused the
+grid for its zero-width tiles. Decoding a 2x1-tiled IDR against a PPS declaring
+2^28 columns took 0.47 s and 4 GiB. The largest count a ue(v) can code would
+need about 64 GiB (not run). The five writers that take an external PPS build
+their tile grid the same way, and the generators' own grid called
+`UniformSizes` with `EncodeParams.TileCols` and `TileRows` unchecked:
+`hi265gen -tiles 99999999999x1` asked for an allocation of hundreds of GiB.
+
+Spec 7.4.3.3.1 allows at most one tile column per CTB column and one tile row
+per CTB row. Three checks now enforce that:
+- `tiles.FromPPS` refuses either count beyond the picture before sizing
+  anything, with spacing uniform or explicit, and names the PPS field.
+- `UniformSizes` refuses a count outside 1..ctbs itself, so no caller can
+  allocate from an unchecked count.
+- `EncodeParams` refuses such a grid in `GenerateVPSSPSPPS`, which wrote a PPS
+  for 9 tile columns across 8 CTB columns without complaint, and the slice
+  writers refuse it through `UniformSizes`.
+
+`TestFromPPSBoundsTileCounts`, `TestDecoderRefusesTileCountOutsidePicture`,
+`TestExternalPPSTileCountOutsidePictureIsRefused` and
+`TestEncodeParamsTileCountOutsidePictureIsRefused` cover each path. The decoder
+cases fail on the previous main, which refused the PPS only after the allocation
+and without naming the field. The largest counts were not run there.
+
+Not covered: `FrameEncoder.EncodeVPSSPSPPS` and `PPSNALUs` return no error, so
+they still write whatever tile grid they are given, as they do an out-of-range QP
+or tiles with WPP. `hi265gen` writes its parameter sets with them, so for a grid
+the picture cannot hold it leaves a file with only those behind when the slice
+writer refuses the grid.
 
 ### 0.10 Real-world content decoding (L) — **fixed**
 

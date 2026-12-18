@@ -87,12 +87,19 @@ func Single(ctbsX, ctbsY int) *Grid {
 // UniformSizes returns the spec 6.5.1 tile sizes for uniform_spacing_flag = 1:
 // n tiles across ctbs CTBs. This is not equal division — 5 CTBs in 2 columns is
 // 2 and 3, and which of the two comes first is what the formula decides.
-func UniformSizes(ctbs, n int) []int {
+//
+// n must be in 1..ctbs, since spec 7.4.3.3.1 allows at most one tile per CTB.
+// More would give tiles of size zero, and n from a corrupt bitstream can be
+// about 2^32, so it is refused before the sizes are allocated.
+func UniformSizes(ctbs, n int) ([]int, error) {
+	if n < 1 || n > ctbs {
+		return nil, fmt.Errorf("tiles: %d tiles across %d CTBs", n, ctbs)
+	}
 	sizes := make([]int, n)
 	for i := range n {
 		sizes[i] = (i+1)*ctbs/n - i*ctbs/n
 	}
-	return sizes
+	return sizes, nil
 }
 
 // ExplicitSizes returns the tile sizes for uniform_spacing_flag = 0, where the
