@@ -111,8 +111,15 @@ func segmentsForGrid(width, height, ctuSize, cols, rows int, wpp bool) ([]segmen
 		// a caller reaching segmentsForGrid directly.
 		return nil, fmt.Errorf("tiles combined with wavefront parallel processing is not supported")
 	}
-	grid, err := tiles.New(ctbsX, ctbsY,
-		tiles.UniformSizes(ctbsX, cols), tiles.UniformSizes(ctbsY, rows))
+	colWidths, err := tiles.UniformSizes(ctbsX, cols)
+	if err != nil {
+		return nil, fmt.Errorf("%dx%d tiles over %dx%d CTBs: %w", cols, rows, ctbsX, ctbsY, err)
+	}
+	rowHeights, err := tiles.UniformSizes(ctbsY, rows)
+	if err != nil {
+		return nil, fmt.Errorf("%dx%d tiles over %dx%d CTBs: %w", cols, rows, ctbsX, ctbsY, err)
+	}
+	grid, err := tiles.New(ctbsX, ctbsY, colWidths, rowHeights)
 	if err != nil {
 		return nil, fmt.Errorf("%dx%d tiles over %dx%d CTBs: %w", cols, rows, ctbsX, ctbsY, err)
 	}

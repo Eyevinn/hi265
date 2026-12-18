@@ -52,12 +52,19 @@ func (p EncodeParams) segments() ([]segment, error) {
 }
 
 // validateParallelism rejects the one combination of the two parallelism tools
-// that no HEVC profile permits. It is checked where the parameter sets are
-// written as well as where the slice data is, so a PPS can never end up
-// announcing something the slices do not carry.
+// that no HEVC profile permits, and a tile grid with more columns or rows than
+// the picture has CTBs, which spec 7.4.3.3.1 does not allow. It is checked where
+// the parameter sets are written as well as where the slice data is, so a PPS
+// can never end up announcing something the slices do not carry.
 func (p EncodeParams) validateParallelism() error {
 	if p.WPP && (p.tileCols() > 1 || p.tileRows() > 1) {
 		return fmt.Errorf("tiles combined with wavefront parallel processing is not supported")
+	}
+	ctbsX := (p.Width + ctuSizeLuma - 1) / ctuSizeLuma
+	ctbsY := (p.Height + ctuSizeLuma - 1) / ctuSizeLuma
+	if p.tileCols() > ctbsX || p.tileRows() > ctbsY {
+		return fmt.Errorf("%dx%d tiles over %dx%d CTBs: there can be at most one tile per CTB in each direction",
+			p.tileCols(), p.tileRows(), ctbsX, ctbsY)
 	}
 	return nil
 }

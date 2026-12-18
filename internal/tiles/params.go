@@ -29,15 +29,31 @@ func FromPPS(sps *hevc.SPS, pps *hevc.PPS) (*Grid, error) {
 		return Single(ctbsX, ctbsY), nil
 	}
 
+	// Spec 7.4.3.3.1 allows at most one tile column per CTB column and one tile
+	// row per CTB row. Both counts are ue(v), which can declare about 2^32, and
+	// the uniform sizes below are a slice of that length, so they are checked
+	// before anything is sized from them.
+	if pps.NumTileColumnsMinus1 >= uint(ctbsX) {
+		return nil, fmt.Errorf("PPS num_tile_columns_minus1 %d: the picture is %d CTBs wide",
+			pps.NumTileColumnsMinus1, ctbsX)
+	}
+	if pps.NumTileRowsMinus1 >= uint(ctbsY) {
+		return nil, fmt.Errorf("PPS num_tile_rows_minus1 %d: the picture is %d CTBs high",
+			pps.NumTileRowsMinus1, ctbsY)
+	}
 	cols := int(pps.NumTileColumnsMinus1) + 1
 	rows := int(pps.NumTileRowsMinus1) + 1
 
 	var colWidths, rowHeights []int
+	var err error
 	if pps.UniformSpacingFlag {
-		colWidths = UniformSizes(ctbsX, cols)
-		rowHeights = UniformSizes(ctbsY, rows)
+		if colWidths, err = UniformSizes(ctbsX, cols); err != nil {
+			return nil, fmt.Errorf("PPS tile columns: %w", err)
+		}
+		if rowHeights, err = UniformSizes(ctbsY, rows); err != nil {
+			return nil, fmt.Errorf("PPS tile rows: %w", err)
+		}
 	} else {
-		var err error
 		if colWidths, err = ExplicitSizes(ctbsX, plusOne(pps.ColumnWidthMinus1)); err != nil {
 			return nil, fmt.Errorf("PPS tile columns: %w", err)
 		}

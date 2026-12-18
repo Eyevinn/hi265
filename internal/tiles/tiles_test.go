@@ -78,7 +78,11 @@ func TestUniformSizesAreNotEqualDivision(t *testing.T) {
 		{4, 2, []int{2, 2}},
 		{7, 3, []int{2, 2, 3}},
 	} {
-		if got := UniformSizes(tc.ctbs, tc.n); !slices.Equal(got, tc.want) {
+		got, err := UniformSizes(tc.ctbs, tc.n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got, tc.want) {
 			t.Errorf("UniformSizes(%d, %d) = %v, want %v", tc.ctbs, tc.n, got, tc.want)
 		}
 	}
@@ -99,7 +103,11 @@ func TestExplicitSizesDeriveTheLast(t *testing.T) {
 
 // A 2x1 grid on the non-equal split, since that is the fixture the doc calls for.
 func TestTileScanNonEqualColumns(t *testing.T) {
-	g, err := New(5, 2, UniformSizes(5, 2), []int{2})
+	cols, err := UniformSizes(5, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := New(5, 2, cols, []int{2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,11 +123,11 @@ func TestTileScanNonEqualColumns(t *testing.T) {
 }
 
 func TestMismatchedSizesRejected(t *testing.T) {
-	// More tiles than CTBs is non-conformant (spec 7.4.3.3 bounds the tile
-	// counts by the picture size), and the uniform formula yields an empty
-	// first tile for it, so New must refuse rather than build a broken table.
-	if _, err := New(3, 1, UniformSizes(3, 4), []int{1}); err == nil {
-		t.Error("4 tile columns across 3 CTBs, want error")
+	// An empty tile is what the uniform formula would give for more tiles than
+	// CTBs, which UniformSizes now refuses itself; New must refuse it too rather
+	// than build a broken table.
+	if _, err := New(3, 1, []int{0, 1, 1, 1}, []int{1}); err == nil {
+		t.Error("a tile column of width 0, want error")
 	}
 	if _, err := New(4, 4, []int{2, 3}, []int{2, 2}); err == nil {
 		t.Error("column widths summing to 5 in a 4-CTB-wide picture, want error")
