@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `encode.FrameEncoder`'s `EncodeVPSSPSPPS`, `SPSNALUs` and `PPSNALUs` return an error: they refuse
+  the frame sizes, QPs and tile grids `GenerateVPSSPSPPS` refuses instead of writing them, and
+  `hi265gen` no longer leaves a file behind when such a tile grid is refused.
+
 ### Fixed
 - `pkg/decoder` refuses a slice header whose `num_entry_point_offsets` or
   `slice_segment_header_extension_length` is out of range, instead of spending seconds of CPU and
