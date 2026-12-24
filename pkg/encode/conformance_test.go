@@ -378,9 +378,9 @@ func generateStream(t *testing.T, c conformanceCase) generatedStream {
 	mbH := (c.height + 15) / 16
 
 	enc := &FrameEncoder{
-		QP:     c.qp,
-		Width:  c.width,
-		Height: c.height,
+		QPMinus26: c.qp - 26,
+		Width:     c.width,
+		Height:    c.height,
 	}
 
 	// Width and Height are explicit, so the parameter sets do not depend on
@@ -491,6 +491,16 @@ func conformanceCases() []conformanceCase {
 		{
 			name: "smpte_qp26", width: 192, height: 96, qp: 26, frames: 1,
 			pattern: patSMPTE, maxPatternDelta: 4, maxPatternMean: 0.5,
+		},
+		// QP 0, the finest quantizer of 8-bit video. Since QPMinus26 replaced a QP
+		// whose zero meant the default, the generators can code it at all.
+		{
+			name: "smpte_qp0", width: 192, height: 96, qp: 0, frames: 1,
+			pattern: patSMPTE, maxPatternDelta: 4, maxPatternMean: 0.5,
+		},
+		{
+			name: "tiles_pskip_qp0", width: 192, height: 96, qp: 0, frames: 3,
+			idrInterval: 3, pattern: patTiles, maxPatternDelta: 4, maxPatternMean: 0.5,
 		},
 		{
 			name: "smpte_qp40", width: 192, height: 96, qp: 40, frames: 1,

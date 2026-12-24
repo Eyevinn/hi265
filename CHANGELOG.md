@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `encode.FrameEncoder`'s `EncodeVPSSPSPPS`, `SPSNALUs` and `PPSNALUs` return an error: they refuse
   the frame sizes, QPs and tile grids `GenerateVPSSPSPPS` refuses instead of writing them, and
   `hi265gen` no longer leaves a file behind when such a tile grid is refused.
+- `encode.EncodeParams.QP` and `FrameEncoder.QP` are replaced by `QPMinus26`, the QP relative to 26,
+  so QP 0 can be asked for (−26) and the zero value is still QP 26. `hi265gen -qp 0` now encodes at
+  QP 0 instead of 26.
 
 ### Fixed
 - `pkg/decoder` refuses a slice header whose `num_entry_point_offsets` or

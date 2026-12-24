@@ -11,10 +11,13 @@ import (
 
 // EncodeParams holds parameters for HEVC encoding.
 type EncodeParams struct {
-	Width    int  // must be a multiple of 8
-	Height   int  // must be a multiple of 8
-	QP       int  // 1-51, or 0 for the default 26; anything else is refused
-	Use8x8CU bool // code each 16x16 CTU as four 8x8 CUs
+	Width  int // must be a multiple of 8
+	Height int // must be a multiple of 8
+	// QPMinus26 is the QP minus 26, as init_qp_minus26 codes it in the PPS, so
+	// the zero value is QP 26. For the 8-bit video the generators write, −26..25
+	// is QP 0..51; anything outside the QP range of the bit depth is refused.
+	QPMinus26 int
+	Use8x8CU  bool // code each 16x16 CTU as four 8x8 CUs
 	// TileCols and TileRows cut the picture into a uniform tile grid, each tile
 	// coded as its own independent slice segment with no filtering across the
 	// boundaries. Zero or one of each means no tiles.
@@ -69,22 +72,26 @@ func (p EncodeParams) validateParallelism() error {
 	return nil
 }
 
+// encoderBitDepth is the bit depth of everything the generators write, luma
+// and chroma alike.
+const encoderBitDepth = 8
+
 // validateQP refuses a QP no PPS can carry: init_qp_minus26 is bounded to
-// −26..25 for 8-bit video (spec 7.4.3.3.1), so the QP to 0..51. A QP outside that
-// made a PPS FFmpeg refuses, and one below zero also panicked the forward
-// quantizer.
+// −(26 + QpBdOffsetY)..25 (spec 7.4.3.3.1), so the QP to −QpBdOffsetY..51, which
+// is 0..51 at 8 bits. A QP outside that made a PPS FFmpeg refuses, and one below
+// zero also panicked the forward quantizer. QPMinus26 is compared rather than the
+// QP, so that adding 26 cannot overflow.
 func (p EncodeParams) validateQP() error {
-	if p.QP < 0 || p.QP > 51 {
-		return fmt.Errorf("QP %d is outside 0..51", p.QP)
+	lo, hi := transform.LumaQPRange(encoderBitDepth)
+	if p.QPMinus26 < lo-26 || p.QPMinus26 > hi-26 {
+		return fmt.Errorf("QPMinus26 %d is outside %d..%d, which is QP %d..%d for %d-bit video",
+			p.QPMinus26, lo-26, hi-26, lo, hi, encoderBitDepth)
 	}
 	return nil
 }
 
 func (p EncodeParams) qp() int {
-	if p.QP == 0 {
-		return 26
-	}
-	return p.QP
+	return 26 + p.QPMinus26
 }
 
 // validateParamSets refuses what no valid parameter set can carry: a frame size
@@ -456,7 +463,7 @@ func pSkipSliceParamsFromSPSPPS(sps *hevc.SPS, pps *hevc.PPS, poc int) pSkipSlic
 type FrameEncoder struct {
 	Grid       *yuv.Grid
 	Colors     yuv.ColorMap
-	QP         int
+	QPMinus26  int            // QP minus 26 (0 = QP 26), bounded as EncodeParams.QPMinus26 is
 	Use8x8CU   bool           // code each 16x16 CTU as four 8x8 CUs
 	TileCols   int            // uniform tile columns (0 or 1 = no tiles)
 	TileRows   int            // uniform tile rows (0 or 1 = no tiles)
@@ -549,7 +556,7 @@ func (e *FrameEncoder) encodeParams() EncodeParams {
 	return EncodeParams{
 		Width:      e.frameWidth(),
 		Height:     e.frameHeight(),
-		QP:         e.qp(),
+		QPMinus26:  e.QPMinus26,
 		Use8x8CU:   e.Use8x8CU,
 		TileCols:   e.TileCols,
 		TileRows:   e.TileRows,
@@ -577,11 +584,4 @@ func (e *FrameEncoder) frameHeight() int {
 		return e.Grid.Height * 16
 	}
 	return 16
-}
-
-func (e *FrameEncoder) qp() int {
-	if e.QP == 0 {
-		return 26
-	}
-	return e.QP
 }

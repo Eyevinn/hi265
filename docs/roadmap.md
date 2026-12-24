@@ -1091,8 +1091,38 @@ formats. For valid parameters, hi265gen's output is byte-identical to before in
 .265 and .mp4, compared across tiles, WPP, 8x8 CUs, QP 40, P-skip and the Time
 Code SEI.
 
-`EncodeParams.QP == 0` still means the default of 26, so neither `EncodeParams`
-nor `FrameEncoder` can ask for QP 0, and `hi265gen -qp 0` encodes at 26.
+`EncodeParams.QP == 0` still meant the default of 26, so neither `EncodeParams`
+nor `FrameEncoder` could ask for QP 0. That is 0.31.
+
+### 0.31 QP 0 could not be asked for (S) — **fixed**
+
+`EncodeParams.QP` and `FrameEncoder.QP` read 0 as the default of 26. QP 0 is a
+legal QP: spec 7.4.7.1 bounds the slice QP to −QpBdOffsetY..51, which is 0..51
+for 8-bit video. So the finest quantizer could not be asked for, and
+`hi265gen -qp 0` wrote `init_qp_minus26 = 0` and encoded at QP 26. For 10-bit
+video, which the generators may write later, the range is −12..51, so no QP at
+all can stand for "the default".
+
+Both fields are replaced by `QPMinus26`, the QP relative to 26, as
+`init_qp_minus26` codes it in the PPS. The zero value is still QP 26, and QP 0
+is −26. The range comes from the bit depth: `transform.LumaQPRange` gives
+−QpBdOffsetY..51, and the generators check `QPMinus26` against it at their one
+bit depth, 8, which makes it −26..25. The check compares `QPMinus26` itself, so
+adding 26 cannot overflow. Renaming the field makes every caller that set a QP
+fail to compile, so none of them silently changes meaning; callers that left it
+unset keep QP 26. `hi265gen -qp` stays absolute and is checked against the same
+range.
+
+`TestQPIsWrittenAsGiven` checks the PPS that `hi265gen -qp` writes at QP 0, 1,
+26 and 51. It fails on the previous main at `-qp 0`. `TestSliceQPLimitsRoundTrip`
+now codes QP 0 and 51 through `EncodeParams` as well as through an external PPS.
+QP 0 is also in `TestEncode8x8QuadrantsMatchFFmpeg` and in two conformance cases,
+`smpte_qp0` and `tiles_pskip_qp0`. Each is bit-exact with FFmpeg and reproduces
+the pattern exactly. A throwaway check with random high-contrast 8x8 blocks at
+QP 0, 1 and 4 also matched FFmpeg exactly, with both CU sizes and a P-skip frame.
+It also showed that QP 0 is not lossless: up to 4 off with 16x16 CUs. For QP
+1..51, hi265gen's output is byte-identical to before in 306 runs (.265 and .mp4,
+plain, tiles with P-skip, WPP with 8x8 CUs). Only `-qp 0` differs.
 
 ### 0.10 Real-world content decoding (L) — **fixed**
 

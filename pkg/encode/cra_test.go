@@ -138,7 +138,7 @@ func TestGrayCRASliceHeader(t *testing.T) {
 // TestGrayCRARoundTrip decodes a gray CRA with the hi265 decoder and checks that
 // the whole picture is mid-gray.
 func TestGrayCRARoundTrip(t *testing.T) {
-	p := EncodeParams{Width: 64, Height: 32, QP: 26}
+	p := EncodeParams{Width: 64, Height: 32}
 	vpsSPSPPS, err := GenerateVPSSPSPPS(p)
 	if err != nil {
 		t.Fatalf("GenerateVPSSPSPPS: %v", err)
@@ -181,7 +181,7 @@ func TestGrayCRARoundTrip(t *testing.T) {
 // TestEncodeCRAFromSPSPPS checks the grid variant: a CRA carrying a two-colour
 // pattern decodes to that pattern.
 func TestEncodeCRAFromSPSPPS(t *testing.T) {
-	p := EncodeParams{Width: 32, Height: 32, QP: 26}
+	p := EncodeParams{Width: 32, Height: 32}
 	grid, err := yuv.ParseGrid("AB,AB")
 	if err != nil {
 		t.Fatalf("ParseGrid: %v", err)
@@ -228,7 +228,7 @@ func TestEncodeCRAFromSPSPPS(t *testing.T) {
 // pictures and checks that the POC continues across the splice (which is what an
 // IDR cannot do) and that the CRA becomes the reference for the pictures after it.
 func TestCRASpliceKeepsPOC(t *testing.T) {
-	p := EncodeParams{Width: 32, Height: 32, QP: 26}
+	p := EncodeParams{Width: 32, Height: 32}
 	grid, err := yuv.ParseGrid("AA,AA")
 	if err != nil {
 		t.Fatalf("ParseGrid: %v", err)
@@ -341,7 +341,7 @@ func TestGrayCRAFFmpeg(t *testing.T) {
 	}
 
 	const w, h, poc = 64, 32, 42
-	p := EncodeParams{Width: w, Height: h, QP: 26}
+	p := EncodeParams{Width: w, Height: h}
 	vpsSPSPPS, err := GenerateVPSSPSPPS(p)
 	if err != nil {
 		t.Fatalf("GenerateVPSSPSPPS: %v", err)
