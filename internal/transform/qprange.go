@@ -22,6 +22,12 @@ func minLumaQP(bitDepth int) int {
 	return -6 * (bitDepth - 8)
 }
 
+// LumaQPRange returns the lowest and highest luma QP at a bit depth,
+// −QpBdOffsetY..51 (spec 7.4.7.1): 0..51 for 8-bit video, −12..51 for 10-bit.
+func LumaQPRange(bitDepth int) (lo, hi int) {
+	return minLumaQP(bitDepth), maxLumaQP
+}
+
 // CheckInitQP refuses an init_qp_minus26 outside −(26 + QpBdOffsetY)..25 (spec
 // 7.4.3.3.1), which is the same as asking that the initial slice QP it sets,
 // 26 + init_qp_minus26, lie in −QpBdOffsetY..51.

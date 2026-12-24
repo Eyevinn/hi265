@@ -9,6 +9,20 @@ import (
 // ones are where QpBdOffsetY = 12 moves the lower end, which the gray writer
 // meets with a Main 10 SPS.
 
+func TestLumaQPRange(t *testing.T) {
+	for _, tc := range []struct {
+		bitDepth, lo, hi int
+	}{
+		{8, 0, 51},
+		{10, -12, 51},
+		{12, -24, 51},
+	} {
+		if lo, hi := LumaQPRange(tc.bitDepth); lo != tc.lo || hi != tc.hi {
+			t.Errorf("LumaQPRange(%d) = %d..%d, want %d..%d", tc.bitDepth, lo, hi, tc.lo, tc.hi)
+		}
+	}
+}
+
 func TestCheckInitQP(t *testing.T) {
 	for _, tc := range []struct {
 		v, bitDepth int
