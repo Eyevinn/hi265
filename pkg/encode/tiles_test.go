@@ -158,7 +158,7 @@ func TestGenerateTiledIDRMatchesSource(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			p := EncodeParams{Width: 128, Height: 128, QP: 26, TileCols: tc.cols, TileRows: tc.rows}
+			p := EncodeParams{Width: 128, Height: 128, TileCols: tc.cols, TileRows: tc.rows}
 			ps, err := GenerateVPSSPSPPS(p)
 			if err != nil {
 				t.Fatal(err)

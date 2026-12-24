@@ -73,7 +73,7 @@ func TestValidateFrameDimensions(t *testing.T) {
 // TestGenerateRejectsBadDimensions checks the public entry points, since that is
 // where a caller meets the constraint.
 func TestGenerateRejectsBadDimensions(t *testing.T) {
-	p := EncodeParams{Width: 322, Height: 244, QP: 26}
+	p := EncodeParams{Width: 322, Height: 244}
 
 	if _, err := GenerateVPSSPSPPS(p); err == nil {
 		t.Error("GenerateVPSSPSPPS accepted a 322x244 frame")

@@ -29,8 +29,8 @@ func TestFrameEncoderParamSetsRefuseWhatGenerateRefuses(t *testing.T) {
 			"1073741824x1 tiles over 8x4 CTBs", false},
 		{"tiles with WPP", FrameEncoder{Width: 128, Height: 64, TileCols: 2, WPP: true},
 			"tiles combined with wavefront parallel processing", false},
-		{"QP 52", FrameEncoder{Width: 128, Height: 64, QP: 52}, "QP 52 is outside 0..51", false},
-		{"QP -1", FrameEncoder{Width: 128, Height: 64, QP: -1}, "QP -1 is outside 0..51", false},
+		{"QP 52", FrameEncoder{Width: 128, Height: 64, QPMinus26: 26}, "QPMinus26 26 is outside -26..25", false},
+		{"QP -1", FrameEncoder{Width: 128, Height: 64, QPMinus26: -27}, "QPMinus26 -27 is outside -26..25", false},
 		{"width not a multiple of 8", FrameEncoder{Width: 100, Height: 64}, "frame size 100x64", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -72,8 +72,9 @@ func TestFrameEncoderParamSetsRefuseWhatGenerateRefuses(t *testing.T) {
 // MP4 sample entry takes.
 func TestFrameEncoderParamSetsMatchGenerate(t *testing.T) {
 	for _, enc := range []FrameEncoder{
-		{}, // 16x16 at QP 26: the defaults
-		{Width: 128, Height: 64, QP: 40},
+		{},                                       // 16x16 at QP 26: the defaults
+		{Width: 128, Height: 64, QPMinus26: 14},  // QP 40
+		{Width: 128, Height: 64, QPMinus26: -26}, // QP 0
 		{Width: 128, Height: 64, TileCols: 8, TileRows: 4}, // one tile per CTB, the most the picture holds
 		{Width: 128, Height: 64, WPP: true, Use8x8CU: true},
 	} {

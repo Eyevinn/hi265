@@ -12,7 +12,7 @@ import (
 )
 
 func TestEncodeBlack16x16(t *testing.T) {
-	p := EncodeParams{Width: 16, Height: 16, QP: 26}
+	p := EncodeParams{Width: 16, Height: 16}
 	grid, _ := yuv.ParseGrid("A")
 	colors := yuv.ColorMap{'A': yuv.Color{Y: 16, Cb: 128, Cr: 128}}
 
@@ -58,7 +58,7 @@ func TestEncodeBlack16x16(t *testing.T) {
 }
 
 func TestEncodeBlack32x32(t *testing.T) {
-	p := EncodeParams{Width: 32, Height: 32, QP: 26}
+	p := EncodeParams{Width: 32, Height: 32}
 	grid, _ := yuv.ParseGrid("AA,AA")
 	colors := yuv.ColorMap{'A': yuv.Color{Y: 16, Cb: 128, Cr: 128}}
 
@@ -90,7 +90,7 @@ func TestEncodeBlack32x32(t *testing.T) {
 }
 
 func TestEncodeGray16x16(t *testing.T) {
-	p := EncodeParams{Width: 16, Height: 16, QP: 26}
+	p := EncodeParams{Width: 16, Height: 16}
 	grid, _ := yuv.ParseGrid("A")
 	colors := yuv.ColorMap{'A': yuv.Color{Y: 128, Cb: 128, Cr: 128}}
 
@@ -122,7 +122,7 @@ func TestEncodeGray16x16(t *testing.T) {
 }
 
 func TestEncodePSkip(t *testing.T) {
-	p := EncodeParams{Width: 16, Height: 16, QP: 26}
+	p := EncodeParams{Width: 16, Height: 16}
 	grid, _ := yuv.ParseGrid("A")
 	colors := yuv.ColorMap{'A': yuv.Color{Y: 16, Cb: 128, Cr: 128}}
 
@@ -164,7 +164,7 @@ func TestEncodePSkip(t *testing.T) {
 // IDR slice by parsing SPS/PPS from an encoder-generated stream, then using the
 // new API to produce a compatible IDR frame.
 func TestEncodeIDRFromSPSPPS(t *testing.T) {
-	p := EncodeParams{Width: 16, Height: 16, QP: 26}
+	p := EncodeParams{Width: 16, Height: 16}
 	grid, _ := yuv.ParseGrid("A")
 	colors := yuv.ColorMap{'A': yuv.Color{Y: 16, Cb: 128, Cr: 128}}
 
@@ -248,7 +248,7 @@ func TestEncodeIDRFromSPSPPS(t *testing.T) {
 // TestEncodeIDRAndPSkipFromSPSPPS tests the full workflow: encode IDR + P-skip
 // both using external SPS/PPS from an initial encoder stream.
 func TestEncodeIDRAndPSkipFromSPSPPS(t *testing.T) {
-	p := EncodeParams{Width: 32, Height: 32, QP: 26}
+	p := EncodeParams{Width: 32, Height: 32}
 	grid, _ := yuv.ParseGrid("AA,AA")
 	colors := yuv.ColorMap{'A': yuv.Color{Y: 16, Cb: 128, Cr: 128}}
 
@@ -327,7 +327,7 @@ func TestEncodeIDRAndPSkipFromSPSPPS(t *testing.T) {
 // TestEncodePSkipFromSPSPPS tests that EncodePSkipSliceFromSPSPPS generates a valid
 // P-skip slice by parsing SPS/PPS from an encoder-generated stream.
 func TestEncodePSkipFromSPSPPS(t *testing.T) {
-	p := EncodeParams{Width: 16, Height: 16, QP: 26}
+	p := EncodeParams{Width: 16, Height: 16}
 	grid, _ := yuv.ParseGrid("A")
 	colors := yuv.ColorMap{'A': yuv.Color{Y: 16, Cb: 128, Cr: 128}}
 
@@ -496,7 +496,7 @@ func TestEncodePSkipFromSPSPPS_x265(t *testing.T) {
 // TestEncodeTwoColor32x32 tests encoding a 32x32 frame with high-contrast content
 // (left half Y=235, right half Y=16).
 func TestEncodeTwoColor32x32(t *testing.T) {
-	p := EncodeParams{Width: 32, Height: 32, QP: 26}
+	p := EncodeParams{Width: 32, Height: 32}
 	grid, _ := yuv.ParseGrid("AB,AB")
 	colors := yuv.ColorMap{
 		'A': yuv.Color{Y: 235, Cb: 128, Cr: 128},

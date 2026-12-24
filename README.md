@@ -590,7 +590,8 @@ frames, err := dec.DecodeAnnexB(data)
 grid, _ := yuv.ParseGrid("AB,CD")
 colors := yuv.ColorMap{'A': yuv.Color{16, 128, 128}, 'B': yuv.Color{128, 128, 128},
     'C': yuv.Color{81, 90, 240}, 'D': yuv.Color{145, 54, 34}}
-p := encode.EncodeParams{Width: 32, Height: 32, QP: 26}
+// QPMinus26 is the QP relative to 26, as the PPS codes it: 0 is QP 26, −26 is QP 0.
+p := encode.EncodeParams{Width: 32, Height: 32, QPMinus26: 4} // QP 30
 vpsSPSPPS, _ := encode.GenerateVPSSPSPPS(p)
 idrSlice, _ := encode.GenerateIDR(p, grid, colors)
 annexB := append(vpsSPSPPS, idrSlice...)
@@ -599,7 +600,7 @@ annexB := append(vpsSPSPPS, idrSlice...)
 // each of a CTU's four 8x8 CUs then codes its own. Here "AB,CD" is one 16x16 CTU.
 // The parameter sets have to come from the same EncodeParams.
 pg, _ := yuv.GridToPlaneGridBS(grid, colors, 8)
-p8 := encode.EncodeParams{Width: 16, Height: 16, QP: 26, Use8x8CU: true}
+p8 := encode.EncodeParams{Width: 16, Height: 16, Use8x8CU: true} // QP 26
 idr8x8, _ := encode.GenerateIDRFromPlane(p8, pg)
 
 // Generate a P-skip frame (copies IDR content unchanged)

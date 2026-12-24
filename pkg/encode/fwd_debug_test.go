@@ -129,7 +129,7 @@ func TestReconstructionDebug(t *testing.T) {
 }
 
 func TestEncodeWriteFile(t *testing.T) {
-	p := EncodeParams{Width: 16, Height: 16, QP: 26}
+	p := EncodeParams{Width: 16, Height: 16}
 	grid, _ := yuv.ParseGrid("A")
 	colors := yuv.ColorMap{'A': yuv.Color{Y: 16, Cb: 128, Cr: 128}}
 
