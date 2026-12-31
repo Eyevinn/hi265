@@ -235,7 +235,7 @@ func TestGenerateWppMatchesUntiled(t *testing.T) {
 				t.Fatal(err)
 			}
 			base := EncodeParams{
-				Width: tc.width, Height: tc.height, QP: tc.qp, Use8x8CU: tc.use8x8,
+				Width: tc.width, Height: tc.height, QPMinus26: tc.qp - 26, Use8x8CU: tc.use8x8,
 			}
 			wppParams := base
 			wppParams.WPP = true
@@ -278,7 +278,7 @@ func TestGenerateWppMatchesUntiled(t *testing.T) {
 // tiles together with wavefront parallel processing, so asking for both is an
 // error rather than a stream no decoder will take.
 func TestGenerateWppParameterSets(t *testing.T) {
-	p := EncodeParams{Width: 128, Height: 128, QP: 26, WPP: true}
+	p := EncodeParams{Width: 128, Height: 128, WPP: true}
 	ps, err := GenerateVPSSPSPPS(p)
 	if err != nil {
 		t.Fatalf("GenerateVPSSPSPPS: %v", err)
@@ -291,7 +291,7 @@ func TestGenerateWppParameterSets(t *testing.T) {
 		t.Error("tiles_enabled_flag is set in a wavefront-only PPS")
 	}
 
-	both := EncodeParams{Width: 128, Height: 128, QP: 26, WPP: true, TileCols: 2, TileRows: 2}
+	both := EncodeParams{Width: 128, Height: 128, WPP: true, TileCols: 2, TileRows: 2}
 	grid, colors, err := buildGrid(patTiles, 0, 8, 8)
 	if err != nil {
 		t.Fatal(err)
@@ -327,7 +327,7 @@ func TestGenerateWppEntryPointCount(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			p := EncodeParams{Width: tc.width, Height: tc.height, QP: 26, WPP: true}
+			p := EncodeParams{Width: tc.width, Height: tc.height, WPP: true}
 			ps, err := GenerateVPSSPSPPS(p)
 			if err != nil {
 				t.Fatal(err)
@@ -393,7 +393,7 @@ func TestGeneratedWppAgainstFFmpeg(t *testing.T) {
 				t.Fatal(err)
 			}
 			p := EncodeParams{
-				Width: tc.width, Height: tc.height, QP: tc.qp, Use8x8CU: tc.use8x8, WPP: true,
+				Width: tc.width, Height: tc.height, QPMinus26: tc.qp - 26, Use8x8CU: tc.use8x8, WPP: true,
 			}
 			stream, err := GenerateVPSSPSPPS(p)
 			if err != nil {

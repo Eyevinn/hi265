@@ -2,6 +2,8 @@ package encode
 
 import (
 	"bytes"
+	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,8 +18,7 @@ import (
 // and hi265 used to trust them. A slice QP below zero that is not a multiple of 6
 // panicked the dequantizer with "index out of range [-1]", and every other value
 // outside 0..51 decoded without error into a picture FFmpeg refuses to produce.
-// The encoder wrote such a PPS on request: EncodeParams{QP: -1} gave
-// init_qp_minus26 = −27.
+// The encoder wrote such a PPS on request: a QP of −1 gave init_qp_minus26 = −27.
 
 const qpRangeSize = 32
 
@@ -73,7 +74,7 @@ func qpRangeParamSets(t *testing.T, ppsRBSP []byte) (annexB []byte, sps *hevc.SP
 func qpRangeIDR(t *testing.T) []byte {
 	t.Helper()
 	grid, colors := yuv.SolidGrid(qpRangeSize, qpRangeSize, yuv.Color{Y: 200, Cb: 100, Cr: 160})
-	idr, err := GenerateIDR(EncodeParams{Width: qpRangeSize, Height: qpRangeSize, QP: 26}, grid, colors)
+	idr, err := GenerateIDR(EncodeParams{Width: qpRangeSize, Height: qpRangeSize}, grid, colors)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +128,7 @@ func TestDecoderRefusesSliceQPOutOfRange(t *testing.T) {
 		// PPS between pictures, so a legal IDR followed by a P slice decoded
 		// against a replacement PPS reaches it.
 		t.Run(tc.name+"/pskip", func(t *testing.T) {
-			p := EncodeParams{Width: qpRangeSize, Height: qpRangeSize, QP: 26}
+			p := EncodeParams{Width: qpRangeSize, Height: qpRangeSize}
 			prefix, _, _ := qpRangeParamSets(t, generatePPS(26, 1, 1, false, -1))
 			pskip, err := GeneratePSkip(p, 1)
 			if err != nil {
@@ -182,11 +183,12 @@ func TestDecoderRefusesChromaQPOffsetOutOfRange(t *testing.T) {
 	}
 }
 
-// TestSliceQPLimitsRoundTrip codes a picture at either end of the QP range,
-// through an external PPS since EncodeParams reads a QP of 0 as the default, and
-// checks it decodes close to the source. QP 0 is near-lossless; QP 51 is the
-// coarsest quantizer there is.
+// TestSliceQPLimitsRoundTrip codes a picture at either end of the QP range, both
+// through an external PPS and through EncodeParams, and checks it decodes close
+// to the source. QP 0 is near-lossless; QP 51 is the coarsest quantizer there
+// is.
 func TestSliceQPLimitsRoundTrip(t *testing.T) {
+	grid, colors := yuv.SolidGrid(qpRangeSize, qpRangeSize, yuv.Color{Y: 200, Cb: 100, Cr: 160})
 	for _, tc := range []struct {
 		qp       int
 		maxDelta int
@@ -196,30 +198,52 @@ func TestSliceQPLimitsRoundTrip(t *testing.T) {
 	} {
 		t.Run("qp"+strconv.Itoa(tc.qp), func(t *testing.T) {
 			prefix, sps, pps := qpRangeParamSets(t, qpRangePPS(tc.qp-26, 0, 0))
-			grid, colors := yuv.SolidGrid(qpRangeSize, qpRangeSize, yuv.Color{Y: 200, Cb: 100, Cr: 160})
 			idr, err := EncodeIDRSliceFromSPSPPS(sps, pps, grid, colors)
 			if err != nil {
 				t.Fatalf("EncodeIDRSliceFromSPSPPS: %v", err)
 			}
-			frames, err := decoder.New().DecodeAnnexB(append(prefix, idr...))
+			checkQPRoundTrip(t, "external PPS", append(prefix, idr...), tc.qp, tc.maxDelta)
+
+			p := EncodeParams{Width: qpRangeSize, Height: qpRangeSize, QPMinus26: tc.qp - 26}
+			paramSets, err := GenerateVPSSPSPPS(p)
 			if err != nil {
-				t.Fatalf("decode: %v", err)
+				t.Fatalf("GenerateVPSSPSPPS: %v", err)
 			}
-			for i, v := range frames[0].Y[:qpRangeSize*qpRangeSize] {
-				if d := abs(int(v) - 200); d > tc.maxDelta {
-					t.Fatalf("luma sample %d is %d, want 200 within %d", i, v, tc.maxDelta)
-				}
+			idr, err = GenerateIDR(p, grid, colors)
+			if err != nil {
+				t.Fatalf("GenerateIDR: %v", err)
 			}
+			checkQPRoundTrip(t, "EncodeParams", append(paramSets, idr...), tc.qp, tc.maxDelta)
 		})
 	}
 }
 
+// checkQPRoundTrip decodes a 32x32 picture of luma 200 and checks both that its
+// PPS carries the QP asked for and that every luma sample is within maxDelta.
+func checkQPRoundTrip(t *testing.T, path string, annexB []byte, qp, maxDelta int) {
+	t.Helper()
+	_, _, _, _, pps := parseParamSets(t, annexB)
+	if got := 26 + int(pps.InitQpMinus26); got != qp {
+		t.Errorf("%s: the PPS codes QP %d, want %d", path, got, qp)
+	}
+	frames, err := decoder.New().DecodeAnnexB(annexB)
+	if err != nil {
+		t.Fatalf("%s: decode: %v", path, err)
+	}
+	for i, v := range frames[0].Y[:qpRangeSize*qpRangeSize] {
+		if d := abs(int(v) - 200); d > maxDelta {
+			t.Fatalf("%s: luma sample %d is %d, want 200 within %d", path, i, v, maxDelta)
+		}
+	}
+}
+
 // TestEncodeParamsQPOutOfRangeIsRefused pins the generators' refusal of a QP no
-// PPS can carry. QP 0 stays the default, 26.
+// PPS can carry. QPMinus26 is relative to 26, so QP 0 is −26 and can be asked
+// for; the zero value is QP 26.
 func TestEncodeParamsQPOutOfRangeIsRefused(t *testing.T) {
 	grid, colors := yuv.SolidGrid(qpRangeSize, qpRangeSize, yuv.Color{Y: 200, Cb: 100, Cr: 160})
 	for _, qp := range []int{-1, -6, 52, 100} {
-		p := EncodeParams{Width: qpRangeSize, Height: qpRangeSize, QP: qp}
+		p := EncodeParams{Width: qpRangeSize, Height: qpRangeSize, QPMinus26: qp - 26}
 		for name, gen := range map[string]func() error{
 			"GenerateVPSSPSPPS": func() error { _, err := GenerateVPSSPSPPS(p); return err },
 			"GenerateIDR":       func() error { _, err := GenerateIDR(p, grid, colors); return err },
@@ -230,13 +254,21 @@ func TestEncodeParamsQPOutOfRangeIsRefused(t *testing.T) {
 				t.Errorf("%s accepted QP %d", name, qp)
 				continue
 			}
-			if !strings.Contains(err.Error(), "QP") {
-				t.Errorf("%s: the error should name the QP, got: %v", name, err)
+			want := fmt.Sprintf("QPMinus26 %d is outside -26..25, which is QP 0..51 for 8-bit video", qp-26)
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: err %v, want one containing %q", name, err, want)
 			}
 		}
 	}
+	// The bounds are checked on QPMinus26 itself, where adding 26 could wrap.
+	for _, v := range []int{math.MinInt, math.MaxInt} {
+		p := EncodeParams{Width: qpRangeSize, Height: qpRangeSize, QPMinus26: v}
+		if _, err := GenerateVPSSPSPPS(p); err == nil {
+			t.Errorf("GenerateVPSSPSPPS accepted QPMinus26 %d", v)
+		}
+	}
 	for _, qp := range []int{0, 1, 51} {
-		p := EncodeParams{Width: qpRangeSize, Height: qpRangeSize, QP: qp}
+		p := EncodeParams{Width: qpRangeSize, Height: qpRangeSize, QPMinus26: qp - 26}
 		if _, err := GenerateVPSSPSPPS(p); err != nil {
 			t.Errorf("GenerateVPSSPSPPS refused QP %d: %v", qp, err)
 		}

@@ -29,6 +29,7 @@ import (
 
 	"github.com/Eyevinn/hi264/pkg/yuv"
 	"github.com/Eyevinn/hi265/internal"
+	"github.com/Eyevinn/hi265/internal/transform"
 	"github.com/Eyevinn/hi265/pkg/encode"
 	"github.com/Eyevinn/hi265/pkg/timecode"
 	"github.com/Eyevinn/mp4ff/avc"
@@ -404,8 +405,9 @@ func run(args []string) error {
 	if opts.numFrames <= 0 {
 		return fmt.Errorf("number of frames must be positive, got %d", opts.numFrames)
 	}
-	if opts.qp < 0 || opts.qp > 51 {
-		return fmt.Errorf("QP must be 0-51, got %d", opts.qp)
+	// -qp is the absolute QP, in the range of the 8-bit video hi265gen writes.
+	if lo, hi := transform.LumaQPRange(8); opts.qp < lo || opts.qp > hi {
+		return fmt.Errorf("QP must be %d-%d, got %d", lo, hi, opts.qp)
 	}
 	if opts.idrInterval < 0 {
 		return fmt.Errorf("idr-interval must be non-negative, got %d", opts.idrInterval)
@@ -639,7 +641,7 @@ func generateH265(opts *options, frameW, frameH, mbWidth, mbHeight int,
 	enc := &encode.FrameEncoder{
 		Grid:       grid,
 		Colors:     colors,
-		QP:         opts.qp,
+		QPMinus26:  opts.qp - 26,
 		Use8x8CU:   opts.use8x8,
 		TileCols:   opts.tileCols,
 		TileRows:   opts.tileRows,
@@ -705,7 +707,7 @@ func generateH265AllIDR(f io.Writer, opts *options, frameW, frameH, mbWidth, mbH
 		enc := &encode.FrameEncoder{
 			Grid:       grid,
 			Colors:     colors,
-			QP:         opts.qp,
+			QPMinus26:  opts.qp - 26,
 			Use8x8CU:   opts.use8x8,
 			TileCols:   opts.tileCols,
 			TileRows:   opts.tileRows,
@@ -794,7 +796,7 @@ func generateMP4(opts *options, frameW, frameH, mbWidth, mbHeight int,
 	enc := &encode.FrameEncoder{
 		Grid:       grid,
 		Colors:     colors,
-		QP:         opts.qp,
+		QPMinus26:  opts.qp - 26,
 		Use8x8CU:   opts.use8x8,
 		TileCols:   opts.tileCols,
 		TileRows:   opts.tileRows,
@@ -890,7 +892,7 @@ func generateMP4(opts *options, frameW, frameH, mbWidth, mbHeight int,
 			enc := &encode.FrameEncoder{
 				Grid:       g,
 				Colors:     c,
-				QP:         opts.qp,
+				QPMinus26:  opts.qp - 26,
 				Use8x8CU:   opts.use8x8,
 				TileCols:   opts.tileCols,
 				TileRows:   opts.tileRows,

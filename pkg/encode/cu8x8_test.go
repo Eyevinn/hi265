@@ -62,7 +62,7 @@ func planeYUV(pg *yuv.PlaneGrid) []byte {
 func encode8x8Stream(t *testing.T, pg *yuv.PlaneGrid, qp int, use8x8 bool, pSkips int) []byte {
 	t.Helper()
 
-	p := EncodeParams{Width: pg.PixelWidth(), Height: pg.PixelHeight(), QP: qp, Use8x8CU: use8x8}
+	p := EncodeParams{Width: pg.PixelWidth(), Height: pg.PixelHeight(), QPMinus26: qp - 26, Use8x8CU: use8x8}
 	stream, err := GenerateVPSSPSPPS(p)
 	if err != nil {
 		t.Fatalf("GenerateVPSSPSPPS: %v", err)
@@ -180,12 +180,14 @@ func TestEncode8x8QuadrantsMatchFFmpeg(t *testing.T) {
 	//
 	// QP 34 is included on purpose: the shared chroma QP table used to map luma
 	// QP 34 to chroma QP 32 where spec Table 8-10 says 33, which showed up as a
-	// chroma-only mismatch at that one QP and nowhere else.
+	// chroma-only mismatch at that one QP and nowhere else. QP 0 is the finest
+	// quantizer, with the largest levels the residual coder writes.
 	cases := []struct {
 		qp      int
 		maxDiff int
 		mean    float64
 	}{
+		{0, 2, 0.5},
 		{20, 6, 0.5},
 		{26, 12, 1.5},
 		{30, 14, 3.0},
@@ -279,7 +281,7 @@ func TestEncode16x16MatchesFFmpeg(t *testing.T) {
 // carrying the intra boundary filter fix but none of the 8x8 code, and the 8x8
 // work reproduces it byte for byte.
 func TestGenerate16x16BytesUnchanged(t *testing.T) {
-	p := EncodeParams{Width: 64, Height: 32, QP: 26}
+	p := EncodeParams{Width: 64, Height: 32}
 	grid, err := yuv.ParseGrid("ABCD,BCDA")
 	if err != nil {
 		t.Fatalf("ParseGrid: %v", err)
@@ -325,7 +327,7 @@ func TestSPSBlockSizes(t *testing.T) {
 		{"8x8", true, 0, 1, 0, 1},      // minCb=8,  CTU=16, minTb=4, maxTb=8
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p := EncodeParams{Width: 32, Height: 32, QP: 26, Use8x8CU: tc.use8x8}
+			p := EncodeParams{Width: 32, Height: 32, Use8x8CU: tc.use8x8}
 			ps, err := GenerateVPSSPSPPS(p)
 			if err != nil {
 				t.Fatalf("GenerateVPSSPSPPS: %v", err)
@@ -362,7 +364,7 @@ func TestSPSBlockSizes(t *testing.T) {
 // caller's SPS says minCbSize 8, the IDR slice must split every CTU, which
 // idrSliceParamsFromSPSPPS derives from the SPS alone.
 func TestEncodeIDRFromSPSPPS8x8(t *testing.T) {
-	p := EncodeParams{Width: 32, Height: 32, QP: 26, Use8x8CU: true}
+	p := EncodeParams{Width: 32, Height: 32, Use8x8CU: true}
 	ps, err := GenerateVPSSPSPPS(p)
 	if err != nil {
 		t.Fatalf("GenerateVPSSPSPPS: %v", err)

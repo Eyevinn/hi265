@@ -26,7 +26,7 @@ func buildStream(t *testing.T) []byte {
 		'x': yuv.Color{Y: 235, Cb: 128, Cr: 128},
 		'y': yuv.Color{Y: 16, Cb: 128, Cr: 128},
 	}
-	p := EncodeParams{Width: grid.Width * 16, Height: grid.Height * 16, QP: 26}
+	p := EncodeParams{Width: grid.Width * 16, Height: grid.Height * 16}
 
 	var buf bytes.Buffer
 	ps, err := GenerateVPSSPSPPS(p)
