@@ -2,6 +2,7 @@ package encode
 
 import (
 	"bytes"
+	"math"
 	"strings"
 	"testing"
 
@@ -16,6 +17,20 @@ import (
 
 // tileCountWidth and tileCountHeight make a picture of 8x4 CTBs.
 const tileCountWidth, tileCountHeight = 128, 64
+
+// largestTileCount is the most tile columns or rows a ue(v) can code: a
+// num_tile_columns_minus1 of 2^32-2.
+const largestTileCount = 1<<32 - 1
+
+// tileCount returns n as an int, skipping the test where an int cannot hold it:
+// largestTileCount does not fit one on a 32-bit platform.
+func tileCount(t *testing.T, n uint64) int {
+	t.Helper()
+	if n > math.MaxInt {
+		t.Skipf("a count of %d does not fit an int here", n)
+	}
+	return int(n)
+}
 
 // tileCountParamSets returns hi265's VPS, SPS and a PPS with a uniform grid of
 // cols x rows tiles as Annex-B, with the SPS and PPS parsed back. generatePPS
@@ -45,7 +60,7 @@ func TestDecoderRefusesTileCountOutsidePicture(t *testing.T) {
 
 	for _, tc := range []struct {
 		name       string
-		cols, rows int
+		cols, rows uint64
 		wantErr    string
 	}{
 		{"the grid the slices were coded with", 2, 1, ""},
@@ -53,10 +68,10 @@ func TestDecoderRefusesTileCountOutsidePicture(t *testing.T) {
 		{"a row more than CTBs", 2, 5, "num_tile_rows_minus1 4: the picture is 4 CTBs high"},
 		{"2^20 columns", 1 << 20, 1, "num_tile_columns_minus1 1048575"},
 		{"2^20 rows", 2, 1 << 20, "num_tile_rows_minus1 1048575"},
-		{"largest column count", 1<<32 - 1, 1, "num_tile_columns_minus1 4294967294"},
+		{"largest column count", largestTileCount, 1, "num_tile_columns_minus1 4294967294"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			prefix, _, _ := tileCountParamSets(t, tc.cols, tc.rows)
+			prefix, _, _ := tileCountParamSets(t, tileCount(t, tc.cols), tileCount(t, tc.rows))
 			n, err := decodeNoPanic(t, append(prefix, idr...))
 			if tc.wantErr == "" {
 				if err != nil || n != 1 {
@@ -74,7 +89,7 @@ func TestDecoderRefusesTileCountOutsidePicture(t *testing.T) {
 // TestExternalPPSTileCountOutsidePictureIsRefused covers the writers that take
 // an external PPS, which build their tile grid the same way the decoder does.
 func TestExternalPPSTileCountOutsidePictureIsRefused(t *testing.T) {
-	_, sps, pps := tileCountParamSets(t, 1<<32-1, 1)
+	_, sps, pps := tileCountParamSets(t, tileCount(t, largestTileCount), 1)
 	want := "num_tile_columns_minus1 4294967294"
 	if _, err := EncodeGrayIDRSliceFromSPSPPS(sps, pps); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("EncodeGrayIDRSliceFromSPSPPS: err %v, want one containing %q", err, want)
@@ -96,7 +111,7 @@ func TestEncodeParamsTileCountOutsidePictureIsRefused(t *testing.T) {
 	}{
 		{9, 1, "9x1 tiles over 8x4 CTBs"},
 		{1, 5, "1x5 tiles over 8x4 CTBs"},
-		{1 << 40, 1, "1099511627776x1 tiles over 8x4 CTBs"},
+		{1 << 30, 1, "1073741824x1 tiles over 8x4 CTBs"},
 	} {
 		p := EncodeParams{Width: tileCountWidth, Height: tileCountHeight, TileCols: tc.cols, TileRows: tc.rows}
 		if _, err := GenerateVPSSPSPPS(p); err == nil || !strings.Contains(err.Error(), tc.want) {

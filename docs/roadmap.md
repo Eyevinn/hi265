@@ -1059,11 +1059,40 @@ per CTB row. Three checks now enforce that:
 cases fail on the previous main, which refused the PPS only after the allocation
 and without naming the field. The largest counts were not run there.
 
-Not covered: `FrameEncoder.EncodeVPSSPSPPS` and `PPSNALUs` return no error, so
-they still write whatever tile grid they are given, as they do an out-of-range QP
-or tiles with WPP. `hi265gen` writes its parameter sets with them, so for a grid
-the picture cannot hold it leaves a file with only those behind when the slice
-writer refuses the grid.
+Not covered here: `FrameEncoder`'s parameter set methods still wrote whatever
+tile grid they were given. That is 0.30.
+
+### 0.30 Parameter sets from `FrameEncoder` were not checked (S) — **fixed**
+
+`FrameEncoder.EncodeVPSSPSPPS`, `SPSNALUs` and `PPSNALUs` had no error return,
+so they wrote everything `GenerateVPSSPSPPS` refuses for the same parameters: a
+tile grid the picture cannot hold, a QP outside 0..51, tiles with WPP, and a
+frame size that is not a multiple of 8. Measured on the previous main at 128x64,
+`EncodeVPSSPSPPS` wrote 68 or 69 bytes for each of those. The slice writers
+refuse them all, but only after the parameter sets are out. `hi265gen` writes
+its parameter sets with these methods after creating the output, so `-tiles 9x1`
+at 128x64 left a 69-byte Annex-B file, or a 717-byte MP4 init segment, behind.
+`hi265gen` checks QP and tiles with WPP itself, so for it the tile count was the
+only way in.
+
+All three methods now return an error, which changes the public API.
+`EncodeVPSSPSPPS` checks through `GenerateVPSSPSPPS` and writes nothing to the
+buffer when it refuses. `PPSNALUs` makes the same checks, since the tile grid in
+the PPS depends on the frame size. `SPSNALUs` checks only the frame size, the
+only one of these that the SPS carries. `VPSNALUs` depends on none of the
+parameters and is unchanged. `hi265gen` now builds its parameter sets before it
+creates the output, so a refused grid leaves no file.
+
+`TestFrameEncoderParamSetsRefuseWhatGenerateRefuses` covers each refusal for each
+method. `TestFrameEncoderParamSetsMatchGenerate` checks that what the methods
+write is `GenerateVPSSPSPPS`'s output, as Annex-B and as separate NALUs.
+`TestRefusedTileGridLeavesNoFile` fails on the previous main for both output
+formats. For valid parameters, hi265gen's output is byte-identical to before in
+.265 and .mp4, compared across tiles, WPP, 8x8 CUs, QP 40, P-skip and the Time
+Code SEI.
+
+`EncodeParams.QP == 0` still means the default of 26, so neither `EncodeParams`
+nor `FrameEncoder` can ask for QP 0, and `hi265gen -qp 0` encodes at 26.
 
 ### 0.10 Real-world content decoding (L) — **fixed**
 

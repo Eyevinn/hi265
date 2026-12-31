@@ -630,12 +630,6 @@ func generateH265(opts *options, frameW, frameH, mbWidth, mbHeight int,
 	bg, fg yuv.Color, patGrid *yuv.Grid, patColors yuv.ColorMap, tiled bool,
 	textScale int, textBg *yuv.Color, cs yuv.ColorSpace, rng yuv.Range) error {
 
-	f, err := openOutput(opts.output)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
 	grid, colors, err := buildFrameGrid(opts.startFrame, patGrid, patColors,
 		mbWidth, mbHeight, textScale, opts.fps, opts.dropFrame, opts.text, bg, fg, textBg, tiled)
 	if err != nil {
@@ -656,9 +650,20 @@ func generateH265(opts *options, frameW, frameH, mbWidth, mbHeight int,
 		Range:      rng,
 	}
 
-	// Write VPS+SPS+PPS once
+	// The parameter sets are built before the output is created, so a frame size,
+	// QP or tile grid they cannot carry leaves no file behind.
 	var paramBuf bytes.Buffer
-	enc.EncodeVPSSPSPPS(&paramBuf)
+	if err := enc.EncodeVPSSPSPPS(&paramBuf); err != nil {
+		return err
+	}
+
+	f, err := openOutput(opts.output)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	// Write VPS+SPS+PPS once
 	if _, err := f.Write(paramBuf.Bytes()); err != nil {
 		return err
 	}
@@ -780,12 +785,6 @@ func generateMP4(opts *options, frameW, frameH, mbWidth, mbHeight int,
 	bg, fg yuv.Color, patGrid *yuv.Grid, patColors yuv.ColorMap, tiled bool,
 	textScale int, textBg *yuv.Color, cs yuv.ColorSpace, rng yuv.Range) error {
 
-	f, err := openOutput(opts.output)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
 	grid, colors, err := buildFrameGrid(opts.startFrame, patGrid, patColors,
 		mbWidth, mbHeight, textScale, opts.fps, opts.dropFrame, opts.text, bg, fg, textBg, tiled)
 	if err != nil {
@@ -806,13 +805,30 @@ func generateMP4(opts *options, frameW, frameH, mbWidth, mbHeight int,
 		Range:      rng,
 	}
 
+	// As for Annex-B output, the parameter sets are built before the output is
+	// created, so a frame size, QP or tile grid they cannot carry leaves no file.
+	spsNALUs, err := enc.SPSNALUs()
+	if err != nil {
+		return err
+	}
+	ppsNALUs, err := enc.PPSNALUs()
+	if err != nil {
+		return err
+	}
+
+	f, err := openOutput(opts.output)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
 	// Create init segment with HEVC descriptor
 	init := mp4.CreateEmptyInit()
 	// The media timescale is the exact frame-rate numerator and each sample
 	// lasts fpsDen ticks, so fractional rates (e.g. 30000/1001) are exact.
 	init.AddEmptyTrack(uint32(opts.fpsNum), "video", "und")
 	trak := init.Moov.Trak
-	if err := trak.SetHEVCDescriptor("hvc1", enc.VPSNALUs(), enc.SPSNALUs(), enc.PPSNALUs(), nil, true); err != nil {
+	if err := trak.SetHEVCDescriptor("hvc1", enc.VPSNALUs(), spsNALUs, ppsNALUs, nil, true); err != nil {
 		return fmt.Errorf("set HEVC descriptor: %w", err)
 	}
 	if err := init.Encode(f); err != nil {
